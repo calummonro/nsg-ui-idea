@@ -1,0 +1,831 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>NSG table sketch</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root { --cw: 72px; --ch: 100px; --dbg: 0px; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; }
+body {
+  background: #15171b; color: #d9d6cf;
+  font: 13px/1.3 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+body.debug-open { --dbg: 290px; }
+body.panning { cursor: grabbing; }
+
+/* ---------- table ---------- */
+.table-tex {
+  background-color: #16181c;
+  background-image:
+    radial-gradient(circle at 1px 1px, rgba(255,255,255,.035) 1px, transparent 1.6px),
+    radial-gradient(circle at 3px 4px, rgba(0,0,0,.18) 1px, transparent 1.6px);
+  background-size: 5px 5px, 7px 7px;
+}
+#viewport { position: fixed; inset: 0; perspective: 1800px; overflow: hidden; cursor: grab; }
+#viewport::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(ellipse at 50% 50%, transparent 45%, rgba(0,0,0,.55));
+}
+#tilt { position: absolute; inset: 0; transform-origin: 50% 55%; }
+#world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+#table { position: absolute; left: -6000px; right: -6000px; top: -6000px; bottom: -900px; }
+#mats { position: relative; display: flex; flex-direction: column; align-items: center; gap: 56px; }
+
+#fit {
+  display: none; position: fixed; top: 52px; left: 0; right: var(--dbg); bottom: 0;
+  grid-template-rows: 1fr 1fr; gap: 10px; padding: 6px 12px 12px;
+}
+body[data-view=fit] #fit { display: grid; }
+body[data-view=fit] #viewport { cursor: default; }
+.slot { position: relative; }
+.slot .matwrap { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+
+/* ---------- mats ---------- */
+.mat {
+  position: relative; display: grid; grid-template-columns: auto 1fr auto; gap: 18px;
+  padding: 26px 22px 18px; min-width: 1040px; min-height: 400px; border-radius: 22px;
+  box-shadow: 0 30px 60px rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.06) inset, 0 0 0 5px rgba(0,0,0,.3);
+  --ice-step: 1; --host-step: .22; --row-overlap: 0;
+}
+.mat.corp {
+  background:
+    radial-gradient(ellipse at 50% 115%, rgba(200,150,90,.10), transparent 60%),
+    repeating-linear-gradient(0deg, rgba(255,255,255,.02) 0 1px, transparent 1px 28px),
+    repeating-linear-gradient(90deg, rgba(255,255,255,.02) 0 1px, transparent 1px 28px),
+    linear-gradient(160deg, #1d2534, #141a26);
+}
+.mat.runner {
+  background:
+    radial-gradient(ellipse at 50% 115%, rgba(150,110,200,.12), transparent 60%),
+    repeating-linear-gradient(60deg, rgba(255,255,255,.018) 0 1px, transparent 1px 22px),
+    repeating-linear-gradient(-60deg, rgba(255,255,255,.018) 0 1px, transparent 1px 22px),
+    linear-gradient(160deg, #1a2520, #18141f);
+}
+.mat.opp { transform: rotate(180deg); }
+.mat-title {
+  position: absolute; top: 8px; left: 50%; transform: translateX(-50%);
+  font: 600 10px/1 system-ui; letter-spacing: .6em; opacity: .2; white-space: nowrap;
+}
+.mat.opp.readable .card,
+.mat.opp.readable :is(.zone-label, .server-label, .row-label, .mat-title, .hand-cta) { rotate: 180deg; }
+
+.side { display: flex; flex-direction: column; gap: 10px; width: 196px; }
+.right { display: flex; flex-direction: column; justify-content: flex-end; gap: 10px; width: 176px; }
+.zone {
+  position: relative; border: 1px dashed rgba(255,255,255,.12); border-radius: 10px;
+  padding: 18px 8px 8px;
+}
+.zone-label {
+  position: absolute; top: 4px; left: 9px; font-size: 8.5px; letter-spacing: .18em;
+  text-transform: uppercase; opacity: .45; white-space: nowrap;
+}
+.zone-body { display: flex; flex-wrap: wrap; gap: 4px; min-height: 28px; align-items: center; }
+
+/* corp servers */
+.servers { display: flex; align-items: flex-end; gap: 20px; padding-top: 10px; }
+.server {
+  display: flex; flex-direction: column; align-items: center; min-width: calc(var(--ch) + 12px);
+  padding: 6px; border-radius: 12px;
+  background: linear-gradient(to top, rgba(255,255,255,.035), transparent 85%);
+}
+.ice-stack { display: flex; flex-direction: column; align-items: center; margin-bottom: 12px; }
+.ice-stack > * { position: relative; }
+.ice-stack > * + * { margin-top: calc(6px - (1 - var(--ice-step)) * var(--cw)); }
+.root {
+  display: flex; gap: 8px; align-items: flex-end; padding: 6px; border-radius: 10px;
+  background: rgba(255,255,255,.03); border: 1px solid rgba(255,255,255,.06);
+}
+.root > *, .row-cards > * { position: relative; }
+.root > * + *, .row-cards > * + * { margin-left: calc(var(--row-overlap) * var(--cw) * -1); }
+.server-label { margin-top: 6px; font-size: 9px; letter-spacing: .2em; text-transform: uppercase; opacity: .5; }
+.ice-stack > :hover, .root > :hover, .row-cards > :hover { z-index: 60 !important; }
+
+/* runner rig */
+.rig { display: flex; flex-direction: column; gap: 10px; justify-content: flex-end; }
+.row { display: flex; border-radius: 10px; border: 1px dashed rgba(255,255,255,.1); min-height: calc(var(--ch) + 18px); }
+.row-label {
+  writing-mode: vertical-rl; transform: rotate(180deg); font-size: 8.5px; letter-spacing: .2em;
+  opacity: .45; padding: 8px 5px; text-transform: uppercase; text-align: center;
+}
+.row-cards { display: flex; align-items: flex-end; gap: 10px; padding: 8px; }
+
+/* scored */
+.scored { display: flex; min-height: 30px; }
+.scored .card + .card { margin-left: calc(var(--cw) * -.7); }
+
+/* empty slot */
+.slot-empty {
+  width: var(--cw); height: var(--ch); border-radius: calc(var(--cw) * .06); flex: none;
+  border: 1px dashed rgba(255,255,255,.18); display: grid; place-items: center;
+  font-size: 8.5px; letter-spacing: .15em; text-transform: uppercase; opacity: .6;
+}
+
+/* ---------- cards ---------- */
+.card {
+  position: relative; width: var(--cw); height: var(--ch); flex: none;
+  border-radius: calc(var(--cw) * .06); font-size: calc(var(--cw) * .1);
+  box-shadow: 0 2px 4px rgba(0,0,0,.5), 0 0 0 1px rgba(0,0,0,.5);
+  color: #1d1d1f; user-select: none;
+}
+.card.ice { width: var(--ch); height: var(--cw); }
+.mat .card[data-id] { cursor: pointer; }
+.mat .card[data-id]:hover { filter: brightness(1.08); }
+.card.selected { outline: 2px solid #e8c96a; outline-offset: 2px; }
+.face {
+  position: absolute; inset: 0; border-radius: inherit; overflow: hidden;
+  display: flex; flex-direction: column; background: #e5e0d3;
+}
+.face .hd { display: flex; align-items: center; gap: .4em; padding: .35em .45em; background: var(--k); color: #f3efe6; font-weight: 650; }
+.cost {
+  flex: none; width: 1.5em; height: 1.5em; border-radius: 50%; background: rgba(0,0,0,.35);
+  display: grid; place-items: center; font-size: .95em;
+}
+.nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ty { font-size: .78em; padding: .3em .55em; opacity: .7; text-transform: uppercase; letter-spacing: .04em; white-space: nowrap; overflow: hidden; }
+.art { flex: 1; margin: 0 .45em .45em; border-radius: .3em; background: linear-gradient(135deg, var(--k), #2a2d33); opacity: .5; }
+.str {
+  position: absolute; left: .4em; bottom: .4em; width: 1.8em; height: 1.8em; border-radius: .3em;
+  background: #2a2d33; color: #fff; display: grid; place-items: center;
+}
+.k-barrier { --k: #5f7896; } .k-codegate { --k: #5f8a6c; } .k-sentry { --k: #96615c; }
+.k-asset { --k: #8f7a52; } .k-agenda { --k: #7a6b96; } .k-upgrade { --k: #5c7f8a; }
+.k-operation { --k: #6b6f7a; } .k-corpid { --k: #44506a; }
+.k-program { --k: #4f8a86; } .k-hardware { --k: #957a4f; } .k-resource { --k: #6f8452; }
+.k-event { --k: #8a5f6f; } .k-runnerid { --k: #6b5486; }
+
+.card.back-corp { background: repeating-linear-gradient(45deg, #26344c 0 6px, #1f2b40 6px 12px); }
+.card.back-runner { background: repeating-linear-gradient(-45deg, #3b2437 0 6px, #321d2f 6px 12px); }
+.card.back-corp::before, .card.back-runner::before {
+  content: ""; position: absolute; inset: 22%; border-radius: 50%;
+  border: 2px solid rgba(255,255,255,.12); pointer-events: none;
+}
+.card.ice.back-corp::before { inset: 18% 32%; }
+.peek {
+  position: absolute; left: 5%; right: 5%; bottom: 6%; font-size: .8em; color: #cfd6e2;
+  background: rgba(0,0,0,.55); padding: .15em .35em; border-radius: .25em;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
+/* hosted cards tuck under their host and peek out */
+.hostwrap { position: relative; padding-top: calc(var(--n) * var(--host-step) * var(--ch)); }
+.hostwrap .hosted { position: absolute; left: 0; top: calc(var(--k) * var(--host-step) * var(--ch)); }
+.hostwrap .host { position: relative; z-index: 5; }
+.hostwrap.down { padding-top: 0; padding-bottom: calc(var(--n) * var(--host-step) * var(--ch)); }
+.hostwrap.down .hosted { top: auto; bottom: calc(var(--k) * var(--host-step) * var(--ch)); }
+
+/* on-card counters: spin-down dice */
+.dice { position: absolute; left: 50%; top: 52%; transform: translate(-50%, -50%); display: flex; gap: .3em; z-index: 3; }
+.die {
+  min-width: 2.2em; height: 2.2em; padding: 0 .3em; border-radius: .45em; font-size: 1.25em;
+  display: grid; place-items: center; font-weight: 800;
+  box-shadow: inset 0 -2px 0 rgba(0,0,0,.3), inset 0 1px 0 rgba(255,255,255,.4), 0 2px 3px rgba(0,0,0,.55);
+}
+.d-adv { background: #d9dde4; color: #223; }
+.d-virus { background: #5f9d6a; color: #0e2414; }
+.d-power { background: #8a6bb0; color: #fff; }
+.d-cred { background: #c9a24a; color: #3a2a08; }
+.d-agenda { background: #c77d4a; color: #2a1406; }
+
+/* ---------- physical tokens ---------- */
+.tok {
+  display: inline-grid; place-items: center; border-radius: 50%; flex: none;
+  transform: rotate(var(--r, 0deg));
+  box-shadow: 0 2px 3px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.35), inset 0 -2px 0 rgba(0,0,0,.25);
+}
+.tok svg { width: 62%; height: 62%; }
+.credits .fives { display: flex; flex-wrap: wrap; gap: 4px; }
+.credits .ones { display: flex; gap: 3px; margin-top: 5px; min-height: 24px; }
+.c1 { width: 24px; height: 24px; background: radial-gradient(circle at 35% 30%, #e0c785, #ad8b48 70%); color: #4a3612; }
+.c5 {
+  position: relative; width: 34px; height: 34px; color: #3e2c0c;
+  background: radial-gradient(circle at 35% 30%, #d6b46c, #96733a 70%); border: 2px solid #7a5a22;
+}
+.c5 svg { position: absolute; width: 9px; height: 9px; }
+.c5 .p1 { left: 5px; top: 5px; } .c5 .p2 { right: 5px; top: 5px; } .c5 .p3 { left: 10.5px; top: 10.5px; }
+.c5 .p4 { left: 5px; bottom: 5px; } .c5 .p5 { right: 5px; bottom: 5px; }
+.t-tag { width: 26px; height: 26px; border-radius: 7px; background: radial-gradient(circle at 35% 30%, #d47c60, #9e4630); color: #2a0f08; }
+.t-bp { width: 26px; height: 26px; background: radial-gradient(circle at 35% 30%, #6e5d7e, #3a2c48); color: #ddd2ea; }
+.t-core { width: 26px; height: 26px; border-radius: 30%; background: radial-gradient(circle at 35% 30%, #cf8aa0, #94506a); color: #3a1020; }
+
+.tracker {
+  display: flex; gap: 6px; padding: 6px; border-radius: 8px; perspective: 220px;
+  background: linear-gradient(#232833, #1a1e27); box-shadow: inset 0 1px 0 rgba(255,255,255,.06), 0 2px 4px rgba(0,0,0,.4);
+  width: max-content;
+}
+.click-tok {
+  all: unset; width: 30px; height: 30px; position: relative; cursor: pointer;
+  transform-style: preserve-3d; transition: transform .35s cubic-bezier(.3,.7,.3,1.2);
+}
+.click-tok.spent { transform: rotateY(180deg); }
+.click-tok .f, .click-tok .b {
+  position: absolute; inset: 0; border-radius: 50%; display: grid; place-items: center; backface-visibility: hidden;
+  box-shadow: 0 2px 3px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.35), inset 0 -2px 0 rgba(0,0,0,.25);
+}
+.click-tok svg { width: 62%; height: 62%; }
+.click-tok .f { background: radial-gradient(circle at 35% 30%, #80a7d4, #3e6596); color: #eef4fb; }
+.click-tok .b { background: radial-gradient(circle at 35% 30%, #8a8d93, #54575d); color: #3a3c41; transform: rotateY(180deg); }
+.click-tok .b .x { position: absolute; width: 74%; height: 74%; color: #25262a; }
+
+/* ---------- hand corner (on the mat) ---------- */
+.hand-corner { position: relative; height: 100px; border: 1px dashed rgba(255,255,255,.12); border-radius: 10px; }
+.hand-corner.own { cursor: pointer; }
+.hand-corner.own:hover { border-color: rgba(232,201,106,.6); background: rgba(232,201,106,.05); }
+.hand-cta { position: absolute; top: 4px; right: 9px; font-size: 8.5px; letter-spacing: .12em; text-transform: uppercase; color: #e8c96a; opacity: .7; }
+.minifan { position: absolute; left: 50%; bottom: 10px; --cw: 34px; --ch: 47px; }
+.mini {
+  position: absolute; bottom: 0; transform-origin: 50% 160%; transform: rotate(var(--a));
+  left: calc((var(--i) - (var(--n) - 1) / 2) * 12px - var(--cw) / 2);
+}
+.minifan .ty, .minifan .nm, .minifan .str, .minifan .cost { display: none; }
+
+/* ---------- hand overlay ---------- */
+#hand { position: fixed; inset: 0; z-index: 50; pointer-events: none; opacity: 0; transition: opacity .2s; }
+#hand.open { pointer-events: auto; opacity: 1; }
+#hand .backdrop { position: absolute; inset: 0; background: linear-gradient(to top, rgba(0,0,0,.8), rgba(0,0,0,.3) 60%, rgba(0,0,0,.12)); }
+#hand .hint { position: absolute; bottom: 250px; left: calc(50% - var(--dbg) / 2); transform: translateX(-50%); opacity: .55; font-size: 12px; }
+#fan { position: absolute; left: calc(50% - var(--dbg) / 2); bottom: calc(var(--ch) * -.3); --cw: 150px; --ch: 209px; width: 0; height: var(--ch); }
+.hslot {
+  position: absolute; left: calc(var(--cw) / -2); bottom: 0; transform-origin: 50% 150%;
+  transform: translate(calc(var(--x) + var(--push, 0px)), var(--y)) rotate(var(--a));
+  transition: transform .2s;
+}
+.hslot .card { transition: transform .2s, box-shadow .2s; box-shadow: 0 6px 14px rgba(0,0,0,.6); }
+.hslot:hover { z-index: 999 !important; }
+.hslot:hover .card {
+  transform: rotate(calc(-1 * var(--a))) translateY(calc(-.45 * var(--ch) - var(--y))) scale(1.32);
+  box-shadow: 0 24px 50px rgba(0,0,0,.75);
+}
+.hslot:hover ~ .hslot { --push: 46px; }
+.hslot:has(~ .hslot:hover) { --push: -46px; }
+
+/* ---------- chrome ---------- */
+#hud {
+  position: fixed; top: 0; left: 0; right: 0; height: 48px; z-index: 40; display: flex; align-items: center; gap: 10px;
+  padding: 0 12px; background: rgba(10,11,14,.65); backdrop-filter: blur(8px); border-bottom: 1px solid rgba(255,255,255,.06);
+}
+.brand { font-weight: 700; letter-spacing: .25em; font-size: 11px; opacity: .8; margin-right: 8px; }
+.brand span { font-weight: 400; letter-spacing: .05em; opacity: .6; margin-left: 6px; }
+.pills { display: flex; background: rgba(255,255,255,.05); border-radius: 999px; padding: 3px; }
+.spacer { flex: 1; }
+button {
+  font: inherit; font-size: 12px; color: #d9d6cf; background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.08);
+  border-radius: 7px; padding: 5px 10px; cursor: pointer;
+}
+button:hover { background: rgba(255,255,255,.13); }
+.pills button { border: 0; border-radius: 999px; background: transparent; }
+.pills button.on { background: #e8c96a; color: #1a1712; }
+#preview { position: fixed; left: 14px; top: 62px; z-index: 45; --cw: 210px; --ch: 293px; pointer-events: none; opacity: 0; transition: opacity .12s; }
+#preview.show { opacity: 1; }
+#preview .card { box-shadow: 0 20px 50px rgba(0,0,0,.7); }
+
+#debug {
+  position: fixed; top: 48px; right: 0; bottom: 0; width: 290px; z-index: 41; overflow: auto; display: none;
+  background: rgba(14,15,19,.94); border-left: 1px solid rgba(255,255,255,.07); padding: 6px 14px 20px;
+}
+body.debug-open #debug { display: block; }
+#debug h4 { margin: 14px 0 6px; font-size: 10px; letter-spacing: .2em; text-transform: uppercase; opacity: .55; }
+#debug label { display: flex; align-items: center; gap: 8px; margin: 5px 0; }
+#debug input[type=range] { flex: 1; }
+#debug select { font: inherit; background: #22252c; color: inherit; border: 1px solid #333; border-radius: 5px; }
+.btns { display: flex; flex-wrap: wrap; gap: 5px; }
+.kv { display: flex; align-items: center; gap: 5px; margin: 5px 0; }
+.kv span { flex: 1; opacity: .8; }
+.kv button { padding: 3px 8px; min-width: 32px; }
+#selName { opacity: .7; margin-bottom: 6px; font-size: 12px; }
+#fitInfo { font: 11px/1.5 ui-monospace, monospace; opacity: .7; white-space: pre-wrap; margin: 6px 0 0; }
+.keys { opacity: .45; font-size: 11px; margin-top: 18px; }
+.only-tilt, .only-fit { display: none !important; }
+body[data-view=tilt] .only-tilt, body[data-view=fit] .only-fit { display: flex !important; }
+body[data-view=fit] pre.only-fit { display: block !important; }
+</style>
+</head>
+<body class="debug-open">
+
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <!-- invented placeholder symbols -->
+    <symbol id="i-cred" viewBox="0 0 24 24"><path d="M12 2.5l8 4.8v9.4l-8 4.8-8-4.8V7.3z" fill="none" stroke="currentColor" stroke-width="2.6"/><path d="M12 7v10M8.2 10.5h7.6" stroke="currentColor" stroke-width="2.6"/></symbol>
+    <symbol id="i-click" viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2.05-4.95" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M20.5 3v6.5H14z" fill="currentColor"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></symbol>
+    <symbol id="i-tag" viewBox="0 0 24 24"><path d="M3 12V4h8l10 10-8 8z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/><circle cx="7.5" cy="8" r="1.9" fill="currentColor"/></symbol>
+    <symbol id="i-bp" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><path d="M12 7.5v5.5M12 16.5v.3" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-core" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M2.5 9.5h3.5M2.5 14.5h3.5M18 9.5h3.5M18 14.5h3.5M9.5 2.5V6M14.5 2.5V6M9.5 18v3.5M14.5 18v3.5" stroke="currentColor" stroke-width="1.8"/><path d="M10.5 7.5l2.5 3.5-2.5 1.5 2.5 4" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+  </defs>
+</svg>
+
+<div id="viewport" class="table-tex">
+  <div id="tilt"><div id="world"><div id="table" class="table-tex"></div><div id="mats"></div></div></div>
+</div>
+<div id="fit"><div class="slot" id="slotOpp"></div><div class="slot" id="slotOwn"></div></div>
+
+<header id="hud">
+  <div class="brand">NSG<span>table sketch</span></div>
+  <nav class="pills">
+    <button data-v="camera">Camera</button>
+    <button data-v="fit">Fit &amp; compress</button>
+    <button data-v="tilt">Tilted 3D</button>
+  </nav>
+  <div class="spacer"></div>
+  <button id="fitBtn">Fit view</button>
+  <button id="seatBtn"></button>
+  <button id="dbgBtn">Debug</button>
+</header>
+
+<div id="preview"></div>
+
+<div id="hand"><div class="backdrop"></div><div class="hint">Esc or click outside to close</div><div id="fan"></div></div>
+
+<aside id="debug">
+  <section>
+    <h4>View</h4>
+    <label><input type="checkbox" id="optReadable" checked> Opponent's cards turned to face you</label>
+    <label><input type="checkbox" id="optPreview" checked> Hover preview</label>
+    <label>Hand style <select id="optHand"><option value="arc">Arc fan</option><option value="row">Flat row</option></select></label>
+    <label class="only-tilt">Tilt <input type="range" id="optTilt" min="0" max="60" value="32"></label>
+    <label class="only-fit">Min card width <input type="range" id="optMin" min="30" max="90" value="58"><span id="optMinV"></span></label>
+    <pre id="fitInfo" class="only-fit"></pre>
+  </section>
+  <section>
+    <h4>Presets</h4>
+    <div class="btns"><button data-act="early">Early game</button><button data-act="mid">Mid game</button><button data-act="sprawl">Sprawl</button></div>
+  </section>
+  <section>
+    <h4>Selection</h4>
+    <div id="selName"></div>
+    <div class="btns"><button data-act="rez">Rez / derez</button><button data-act="remove">Remove</button></div>
+  </section>
+  <section>
+    <h4>Turn</h4>
+    <div class="btns"><button data-act="click">Spend click</button><button data-act="endturn">End turn</button></div>
+  </section>
+  <section>
+    <h4>Corp</h4>
+    <div class="btns">
+      <button data-act="remote">+ Remote</button><button data-act="ice+">+ Ice</button><button data-act="ice-">− Ice</button>
+      <button data-act="root+">+ Upgrade</button><button data-act="adv">+ Advance</button><button data-act="score">Score agenda</button>
+    </div>
+    <div class="kv"><span>Credits</span><button data-act="ccred-1">−1</button><button data-act="ccred+1">+1</button><button data-act="ccred+5">+5</button></div>
+    <div class="kv"><span>Bad publicity</span><button data-act="bp-">−</button><button data-act="bp+">+</button></div>
+    <div class="kv"><span>HQ (hand)</span><button data-act="chand-">−</button><button data-act="chand+">+</button></div>
+  </section>
+  <section>
+    <h4>Runner</h4>
+    <div class="btns">
+      <button data-act="prog">+ Program</button><button data-act="hw">+ Hardware</button><button data-act="res">+ Resource</button>
+      <button data-act="host">+ Hosted</button><button data-act="virus">+ Virus</button><button data-act="oncred">+ Credit on card</button>
+    </div>
+    <div class="kv"><span>Credits</span><button data-act="rcred-1">−1</button><button data-act="rcred+1">+1</button><button data-act="rcred+5">+5</button></div>
+    <div class="kv"><span>Tags</span><button data-act="tag-">−</button><button data-act="tag+">+</button></div>
+    <div class="kv"><span>Core damage</span><button data-act="core-">−</button><button data-act="core+">+</button></div>
+    <div class="kv"><span>Grip (hand)</span><button data-act="rhand-">−</button><button data-act="rhand+">+</button></div>
+  </section>
+  <p class="keys">Targets: Ice / Upgrade go to the selected card's server, Hosted / counters go on the selected card, otherwise random.<br><br>
+  Keys: 1 / 2 / 3 view · F flip seat · H hand · Space spend click · scroll zoom · drag pan</p>
+</aside>
+
+<script>
+const $ = s => document.querySelector(s);
+const rnd = a => a[Math.floor(Math.random() * a.length)];
+const ri = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
+const times = (n, f) => Array.from({ length: n }, (_, i) => f(i));
+const rep = (n, f) => times(n, f).join('');
+const jit = i => ((i * 53) % 9) - 4; // stable small rotation so tokens look placed by hand
+const CW = 72;
+
+// ---------- card data (placeholder names) ----------
+const TYPES = {
+  barrier: { label: 'ICE · Barrier', ice: 1, str: [2, 7] },
+  codegate: { label: 'ICE · Code Gate', ice: 1, str: [1, 5] },
+  sentry: { label: 'ICE · Sentry', ice: 1, str: [0, 5] },
+  asset: { label: 'Asset' }, agenda: { label: 'Agenda' }, upgrade: { label: 'Upgrade' },
+  operation: { label: 'Operation' }, corpid: { label: 'Corp Identity' },
+  program: { label: 'Program', str: [1, 4] }, hardware: { label: 'Hardware' }, resource: { label: 'Resource' },
+  event: { label: 'Event' }, runnerid: { label: 'Runner Identity' },
+};
+const NAMES = {
+  barrier: ['Glacier Wall', 'Bulkhead', 'Iron Curtain', 'Packet Moat', 'Firebreak', 'Seawall v2'],
+  codegate: ['Hex Gate', 'Cipher Lock', 'Riddle Door', 'Turnstile', 'Keymaster', 'Checksum'],
+  sentry: ['Cold Sentry', 'Watchdog', 'Tripwire', 'Black Kite', 'Harrier', 'Lamplighter'],
+  asset: ['Pop-up Office', 'Data Farm', 'Ad Server', 'Night Desk', 'Print Shop'],
+  agenda: ['Project Halcyon', 'Orbital Lift', 'Neural Census', 'Deep Archive', 'Clean Slate'],
+  upgrade: ['Vault Warden', 'Blackout Grid', 'Red Line', 'Dead Drop'],
+  operation: ['Hard Reset', 'Quarterly Bonus', 'Trace Sweep', 'Subpoena'],
+  corpid: ['Placeholder Corp'],
+  program: ['Fracture', 'Lockpick', 'Ghostline', 'Mimic Worm', 'Siphon', 'Dagger.exe', 'Parser', 'Shim'],
+  hardware: ['Rig Mk.II', 'Cyberdeck', 'Overclock Unit', 'Signal Box', 'Heat Sink'],
+  resource: ['Safe House', 'Street Contact', 'Night Market', 'Fixer', 'Crash Pad', 'Burner Phone'],
+  event: ['Smash & Grab', 'Inside Job', 'Cold Read', 'Blackout'],
+  runnerid: ['Placeholder Runner'],
+};
+const CORP_KINDS = new Set(['barrier', 'codegate', 'sentry', 'asset', 'agenda', 'upgrade', 'operation', 'corpid']);
+const ICE = ['barrier', 'codegate', 'sentry'];
+const CORP_HAND = ['barrier', 'codegate', 'sentry', 'asset', 'agenda', 'upgrade', 'operation', 'operation'];
+const RUNNER_HAND = ['program', 'hardware', 'resource', 'event', 'event'];
+const sideOf = c => CORP_KINDS.has(c.kind) ? 'corp' : 'runner';
+
+let uid = 0;
+function makeCard(kind, o = {}) {
+  const T = TYPES[kind];
+  return Object.assign({
+    id: 'c' + (++uid), kind, name: rnd(NAMES[kind]), cost: ri(0, 5),
+    str: T.str ? ri(T.str[0], T.str[1]) : null, rezzed: true, counters: {}, hosted: [],
+  }, o);
+}
+
+// ---------- state ----------
+let S;
+const UI = {
+  view: 'camera', seat: 'runner', readable: true, preview: true, handStyle: 'arc', tilt: 32,
+  minCard: 58, maxScale: 1.3, autoFit: true, debug: true, selected: null, handOpen: false,
+};
+const cam = { x: 0, y: 0, s: 1 };
+
+function newState() {
+  return {
+    corp: {
+      credits: 5, clicks: 3, spent: 0, bp: 0, hand: [], rd: 34, archives: [], scored: [],
+      idCard: makeCard('corpid'),
+      servers: [
+        { id: 'hq', name: 'HQ', central: true, ice: [], root: [] },
+        { id: 'rd', name: 'R&D', central: true, ice: [], root: [] },
+        { id: 'arc', name: 'Archives', central: true, ice: [], root: [] },
+      ],
+    },
+    runner: {
+      credits: 5, clicks: 4, spent: 0, tags: 0, core: 0, hand: [], stack: 34, heap: [], scored: [],
+      idCard: makeCard('runnerid'),
+      rig: { programs: [], hardware: [], resources: [] },
+    },
+  };
+}
+
+function preset(kind) {
+  S = newState(); UI.selected = null;
+  const c = S.corp, r = S.runner, [hq, rd, arc] = c.servers;
+  const ice = () => makeCard(rnd(ICE), { rezzed: Math.random() < .6 });
+  const ices = n => times(n, ice);
+  const remote = (root, n) => c.servers.push({ id: 's' + (++uid), name: 'Remote ' + (c.servers.length - 2), central: false, ice: ices(n), root });
+  const fill = (n, kinds) => times(n, () => makeCard(rnd(kinds)));
+  if (kind === 'early') {
+    hq.ice = ices(1); rd.ice = ices(1);
+    remote([makeCard('asset', { rezzed: false })], 1);
+    c.hand = fill(5, CORP_HAND); c.rd = 38;
+    r.rig.programs = [makeCard('program')]; r.rig.hardware = [makeCard('hardware')]; r.rig.resources = [makeCard('resource')];
+    r.hand = fill(5, RUNNER_HAND); r.stack = 38;
+  }
+  if (kind === 'mid') {
+    hq.ice = ices(2); rd.ice = ices(3); arc.ice = ices(1);
+    remote([makeCard('asset')], 2);
+    remote([makeCard('agenda', { rezzed: false, counters: { adv: 2 } })], 2);
+    remote([makeCard('asset', { rezzed: false }), makeCard('upgrade')], 1);
+    c.credits = 12; c.bp = 1; c.scored = [makeCard('agenda')]; c.archives = fill(3, CORP_HAND); c.hand = fill(5, CORP_HAND); c.rd = 24;
+    r.rig.programs = [makeCard('program', { counters: { virus: 3 } }), makeCard('program'), makeCard('program')];
+    r.rig.hardware = [makeCard('hardware', { hosted: [makeCard('program')] }), makeCard('hardware')];
+    r.rig.resources = [makeCard('resource', { counters: { cred: 6 } }), makeCard('resource'), makeCard('resource')];
+    r.credits = 9; r.tags = 1; r.heap = fill(4, RUNNER_HAND); r.hand = fill(4, RUNNER_HAND); r.stack = 22; r.spent = 1;
+  }
+  if (kind === 'sprawl') {
+    hq.ice = ices(4); rd.ice = ices(6); arc.ice = ices(3);
+    for (let i = 0; i < 6; i++) remote(times(ri(1, 2), j => makeCard(j ? 'upgrade' : rnd(['asset', 'agenda']), { rezzed: Math.random() < .4, counters: Math.random() < .4 ? { adv: ri(1, 4) } : {} })), ri(1, 4));
+    c.credits = 31; c.bp = 3; c.scored = fill(3, ['agenda']); c.archives = fill(9, CORP_HAND); c.hand = fill(9, CORP_HAND); c.rd = 9;
+    r.rig.programs = times(7, i => makeCard('program', { counters: i % 3 === 0 ? { virus: ri(1, 5) } : {} }));
+    r.rig.hardware = times(4, i => makeCard('hardware', { hosted: fill(i === 0 ? 3 : ri(0, 2), ['program']) }));
+    r.rig.resources = times(6, i => makeCard('resource', { counters: i === 1 ? { cred: 8 } : {}, hosted: i === 2 ? fill(1, ['resource']) : [] }));
+    r.credits = 23; r.tags = 4; r.core = 2; r.heap = fill(14, RUNNER_HAND); r.hand = fill(2, RUNNER_HAND); r.stack = 6;
+  }
+  S.corp.scored.forEach(a => a.counters = {});
+}
+
+// ---------- lookups ----------
+function allLists() {
+  const c = S.corp, r = S.runner, L = [];
+  c.servers.forEach(s => { L.push({ list: s.ice, server: s }); L.push({ list: s.root, server: s }); });
+  [c.scored, c.hand, c.archives, [c.idCard]].forEach(list => L.push({ list }));
+  Object.values(r.rig).forEach(list => L.push({ list, rig: true }));
+  [r.hand, r.heap, r.scored, [r.idCard]].forEach(list => L.push({ list }));
+  return L;
+}
+function search(list, id, e, host) {
+  for (const c of list) {
+    if (c.id === id) return { ...e, card: c, list, host };
+    const h = search(c.hosted, id, e, c);
+    if (h) return h;
+  }
+}
+function findCard(id) {
+  for (const e of allLists()) { const f = search(e.list, id, e); if (f) return f; }
+}
+const sel = () => UI.selected && findCard(UI.selected);
+
+// ---------- rendering ----------
+function face(c) {
+  return `<div class="face"><div class="hd"><b class="cost">${c.cost}</b><span class="nm">${c.name}</span></div>
+    <div class="ty">${TYPES[c.kind].label}</div><div class="art"></div>${c.str != null ? `<b class="str">${c.str}</b>` : ''}</div>`;
+}
+function counters(c) {
+  const e = Object.entries(c.counters).filter(([, v]) => v > 0);
+  return e.length ? `<div class="dice">${e.map(([k, v]) => `<span class="die d-${k}" title="${v} ${k}">${v}</span>`).join('')}</div>` : '';
+}
+// ctx: { owner, place: board|preview|hand|mini|pile, rev, z, style }
+function cardHTML(c, ctx) {
+  const side = sideOf(c);
+  const ice = TYPES[c.kind].ice && (ctx.place === 'board' || ctx.place === 'preview');
+  const up = ctx.place === 'mini' ? ctx.owner : (c.rezzed || ctx.place === 'preview' || ctx.place === 'hand');
+  const cls = ['card', 'k-' + c.kind, ice && 'ice', !up && 'back-' + side, ctx.place === 'board' && UI.selected === c.id && 'selected'].filter(Boolean).join(' ');
+  const inner = up ? face(c) : (ctx.owner && ctx.place !== 'mini' ? `<div class="peek">${c.name}</div>` : '');
+  const style = [ctx.z != null && `z-index:${ctx.z}`, ctx.style].filter(Boolean).join(';');
+  const idAttr = ctx.place === 'mini' ? '' : ` data-id="${c.id}"`;
+  return `<div class="${cls}"${idAttr}${style ? ` style="${style}"` : ''}>${inner}${ctx.place === 'board' ? counters(c) : ''}</div>`;
+}
+function withHosted(c, ctx) {
+  if (!c.hosted.length) return cardHTML(c, ctx);
+  const n = c.hosted.length, inner = { ...ctx, z: null };
+  return `<div class="hostwrap${ctx.rev ? ' down' : ''}" style="--n:${n};${ctx.z != null ? `z-index:${ctx.z}` : ''}">
+    ${c.hosted.map((h, k) => `<div class="hosted" style="--k:${k}">${withHosted(h, inner)}</div>`).join('')}
+    <div class="host">${cardHTML(c, inner)}</div></div>`;
+}
+// stacking order: on the opponent's (rotated) mat with readable cards, reverse z so the visible strip is the header
+const zi = (i, n, rev) => rev ? n - i : i + 1;
+const pileShadow = n => times(Math.min(8, Math.ceil(n / 4)), i => `${i + 1}px ${i + 1}px 0 ${i % 2 ? '#0b0d12' : '#3a3f4a'}`).join(',');
+const slotEmpty = label => `<div class="slot-empty">${label}</div>`;
+function deck(n, side, label) {
+  return n ? `<div class="card back-${side}" style="box-shadow:${pileShadow(n)}" title="${n} cards"></div>` : slotEmpty(label);
+}
+function discard(list, label, ctx) {
+  const top = list[list.length - 1];
+  return top ? cardHTML(top, { ...ctx, place: 'pile', style: `box-shadow:${pileShadow(list.length)}` }) : slotEmpty(label);
+}
+const zone = (label, body, cls = '') => `<div class="zone ${cls}"><div class="zone-label">${label}</div><div class="zone-body">${body}</div></div>`;
+const tokens = (type, n) => rep(n, i => `<i class="tok t-${type}" style="--r:${jit(i)}deg"><svg><use href="#i-${type}"/></svg></i>`);
+const PIPS = rep(5, i => `<svg class="p${i + 1}"><use href="#i-cred"/></svg>`);
+function creditsHTML(n) {
+  const f = Math.floor(n / 5), o = n % 5;
+  return `<div class="credits" title="${n} credits">
+    <div class="fives">${rep(f, i => `<i class="tok c5" style="--r:${jit(i)}deg">${PIPS}</i>`)}</div>
+    <div class="ones">${rep(o, i => `<i class="tok c1" style="--r:${jit(i + 3)}deg"><svg><use href="#i-cred"/></svg></i>`)}</div></div>`;
+}
+function clickTracker(side) {
+  const p = S[side];
+  return zone('Clicks', `<div class="tracker" data-side="${side}">${rep(p.clicks, i =>
+    `<button class="click-tok${i < p.spent ? ' spent' : ''}" data-i="${i}"><span class="f"><svg><use href="#i-click"/></svg></span><span class="b"><svg><use href="#i-click"/></svg><svg class="x"><use href="#i-x"/></svg></span></button>`)}</div>`);
+}
+function handCorner(side, own) {
+  const h = S[side].hand, n = h.length;
+  const cards = h.map((c, i) => `<div class="mini" style="--i:${i};--n:${n};--a:${n > 1 ? -16 + 32 * i / (n - 1) : 0}deg">${cardHTML(c, { owner: own, place: 'mini' })}</div>`).join('');
+  return `<div class="hand-corner${own ? ' own' : ''}" title="${n} cards in ${side === 'corp' ? 'HQ' : 'grip'}">
+    <div class="zone-label">${side === 'corp' ? 'HQ' : 'Grip'}</div>${own ? '<div class="hand-cta">View ▸</div>' : ''}<div class="minifan">${cards}</div></div>`;
+}
+const scored = (list, ctx) => `<div class="scored">${list.map(c => cardHTML(c, ctx)).join('')}</div>`;
+
+function serverHTML(s, ctx) {
+  const ice = [...s.ice].reverse(); // outermost first (furthest from the corp)
+  const iceH = ice.map((c, i) => withHosted(c, { ...ctx, z: zi(i, ice.length, ctx.rev) })).join('');
+  let root = '';
+  if (s.id === 'hq') root += cardHTML(S.corp.idCard, ctx);
+  if (s.id === 'rd') root += deck(S.corp.rd, 'corp', 'R&D');
+  if (s.id === 'arc') root += discard(S.corp.archives, 'Archives', ctx);
+  root += s.root.map((c, i) => withHosted(c, { ...ctx, z: zi(i, s.root.length, ctx.rev) })).join('');
+  return `<div class="server"><div class="ice-stack">${iceH}</div><div class="root">${root || slotEmpty('Install')}</div><div class="server-label">${s.name}</div></div>`;
+}
+function matClass(side, own) { return `mat ${side} ${own ? 'own' : 'opp'}${UI.readable ? ' readable' : ''}`; }
+function corpMat(own) {
+  const c = S.corp, ctx = { owner: own, place: 'board', rev: !own && UI.readable };
+  return `<div class="${matClass('corp', own)}" data-side="corp">
+    <div class="mat-title">CORPORATION</div>
+    <div class="side">${clickTracker('corp')}${zone('Credits', creditsHTML(c.credits))}${zone('Bad publicity', tokens('bp', c.bp))}${zone('Score area', scored(c.scored, ctx))}</div>
+    <div class="servers">${c.servers.map(s => serverHTML(s, ctx)).join('')}</div>
+    <div class="right">${handCorner('corp', own)}</div></div>`;
+}
+function runnerMat(own) {
+  const r = S.runner, ctx = { owner: own, place: 'board', rev: !own && UI.readable };
+  const row = (key, label) => `<div class="row"><div class="row-label">${label}</div><div class="row-cards">${
+    r.rig[key].map((c, i, a) => withHosted(c, { ...ctx, z: zi(i, a.length, ctx.rev) })).join('')}</div></div>`;
+  return `<div class="${matClass('runner', own)}" data-side="runner">
+    <div class="mat-title">RUNNER</div>
+    <div class="side">${zone('Identity', cardHTML(r.idCard, ctx))}${clickTracker('runner')}${zone('Credits', creditsHTML(r.credits))}${zone('Tags', tokens('tag', r.tags))}${zone('Core damage', tokens('core', r.core))}</div>
+    <div class="rig">${row('programs', 'Programs')}${row('hardware', 'Hardware')}${row('resources', 'Resources')}</div>
+    <div class="right">${zone('Stack', deck(r.stack, 'runner', 'Stack'))}${zone('Heap', discard(r.heap, 'Heap', ctx))}${zone('Score area', scored(r.scored, ctx))}${handCorner('runner', own)}</div></div>`;
+}
+
+function render() {
+  const own = UI.seat, opp = own === 'corp' ? 'runner' : 'corp';
+  const mat = (side, isOwn) => `<div class="matwrap">${side === 'corp' ? corpMat(isOwn) : runnerMat(isOwn)}</div>`;
+  document.body.dataset.view = UI.view;
+  if (UI.view === 'fit') {
+    $('#mats').innerHTML = '';
+    $('#slotOpp').innerHTML = mat(opp, false);
+    $('#slotOwn').innerHTML = mat(own, true);
+  } else {
+    $('#slotOpp').innerHTML = $('#slotOwn').innerHTML = '';
+    $('#mats').innerHTML = mat(opp, false) + mat(own, true);
+  }
+  renderHand(); renderDebug(); layout();
+}
+
+function renderHand() {
+  $('#hand').classList.toggle('open', UI.handOpen);
+  if (!UI.handOpen) return;
+  const h = S[UI.seat].hand, n = h.length, arc = UI.handStyle === 'arc';
+  const spread = Math.min(arc ? 105 : 160, 1000 / Math.max(n, 1));
+  const total = arc ? Math.min(48, n * 6) : 0;
+  $('#fan').innerHTML = h.map((c, i) => {
+    const t = n > 1 ? i / (n - 1) - .5 : 0, a = t * total, x = (i - (n - 1) / 2) * spread, y = arc ? a * a * .07 : 0;
+    return `<div class="hslot" style="--x:${x}px;--y:${y}px;--a:${a}deg;z-index:${i + 1}">${cardHTML(c, { owner: true, place: 'hand' })}</div>`;
+  }).join('');
+}
+
+function renderDebug() {
+  document.querySelectorAll('.pills button').forEach(b => b.classList.toggle('on', b.dataset.v === UI.view));
+  $('#seatBtn').textContent = `Seat: ${UI.seat === 'runner' ? 'Runner' : 'Corp'} ⇄`;
+  const f = sel();
+  $('#selName').textContent = f ? `${f.card.name} (${TYPES[f.card.kind].label}${f.server ? ' · ' + f.server.name : ''})` : 'Click a card on the board to select it';
+  $('#optMinV').textContent = UI.minCard + 'px';
+}
+
+// ---------- layout ----------
+const dbgW = () => UI.debug ? 290 : 0;
+const TOP = 56;
+function applyCamera() {
+  $('#world').style.transform = `translate(${cam.x}px,${cam.y}px) scale(${cam.s})`;
+  $('#tilt').style.transform = UI.view === 'tilt' ? `rotateX(${UI.tilt}deg)` : 'none';
+}
+function fitCamera() {
+  const m = $('#mats'), w = m.offsetWidth, h = m.offsetHeight;
+  const vw = innerWidth - dbgW(), vh = innerHeight - TOP - 14;
+  cam.s = Math.min((vw - 40) / w, vh / h, 1.5);
+  cam.x = (vw - w * cam.s) / 2; cam.y = TOP + (vh - h * cam.s) / 2;
+  applyCamera();
+  if (UI.view !== 'tilt') return;
+  // perspective makes the projection non-linear: measure and correct a few times
+  for (let k = 0; k < 6; k++) {
+    let r = m.getBoundingClientRect();
+    cam.s *= Math.min((vw - 30) / r.width, vh / r.height);
+    applyCamera();
+    r = m.getBoundingClientRect();
+    const rx = r.width / (w * cam.s), ry = r.height / (h * cam.s);
+    cam.x += (vw / 2 - (r.left + r.width / 2)) / rx;
+    cam.y += (TOP + vh / 2 - (r.top + r.height / 2)) / ry;
+    applyCamera();
+  }
+}
+function setComp(mat, c) {
+  mat.style.setProperty('--ice-step', 1 - .78 * c);
+  mat.style.setProperty('--host-step', .22 - .1 * c);
+  mat.style.setProperty('--row-overlap', .62 * c);
+}
+// Fit view: each mat scales to its half of the screen; once cards would drop below
+// the minimum width, stacks compress (ice overlaps, hosted cards tuck, rows overlap) instead.
+function fitLayout() {
+  const info = [], minScale = UI.minCard / CW;
+  document.querySelectorAll('#fit .slot').forEach(slot => {
+    const wrap = slot.firstElementChild; if (!wrap) return;
+    const mat = wrap.firstElementChild, sw = slot.clientWidth, sh = slot.clientHeight;
+    let c, s, w, h;
+    for (let k = 0; k <= 10; k++) {
+      c = k / 10; setComp(mat, c);
+      w = mat.offsetWidth; h = mat.offsetHeight;
+      s = Math.min(sw / w, sh / h, UI.maxScale);
+      if (s >= minScale) break;
+    }
+    wrap.style.transform = `translate(${(sw - w * s) / 2}px,${(sh - h * s) / 2}px) scale(${s})`;
+    info.push(`${mat.dataset.side.padEnd(6)} compress ${String(Math.round(c * 100)).padStart(3)}% · card ${Math.round(s * CW)}px`);
+  });
+  $('#fitInfo').textContent = info.join('\n');
+}
+function layout() {
+  if (UI.view === 'fit') { $('#tilt').style.transform = 'none'; fitLayout(); return; }
+  if (UI.autoFit) fitCamera(); else applyCamera();
+}
+
+// ---------- actions ----------
+const bump = (c, k) => { if (c) c.counters[k] = (c.counters[k] || 0) + 1; };
+const remotes = () => S.corp.servers.filter(s => !s.central);
+const rigCards = () => Object.values(S.runner.rig).flat();
+const targetServer = () => sel()?.server || rnd(S.corp.servers);
+const clampAdd = (o, k, d) => { o[k] = Math.max(0, o[k] + d); };
+function syncClicks(side) {
+  document.querySelectorAll(`.tracker[data-side=${side}] .click-tok`).forEach((t, i) => t.classList.toggle('spent', i < S[side].spent));
+}
+function spendClick(side) { S[side].spent = Math.min(S[side].clicks, S[side].spent + 1); syncClicks(side); }
+const NO_RENDER = new Set(['click', 'endturn']);
+const ACT = {
+  early: () => preset('early'), mid: () => preset('mid'), sprawl: () => preset('sprawl'),
+  remote: () => S.corp.servers.push({ id: 's' + (++uid), name: 'Remote ' + (remotes().length + 1), central: false, ice: [], root: [makeCard(rnd(['asset', 'agenda']), { rezzed: false })] }),
+  'ice+': () => targetServer().ice.push(makeCard(rnd(ICE), { rezzed: Math.random() < .5 })),
+  'ice-': () => { const s = sel()?.server || rnd(S.corp.servers.filter(s => s.ice.length)); s && s.ice.pop(); },
+  'root+': () => targetServer().root.push(makeCard('upgrade', { rezzed: false })),
+  adv: () => bump(sel()?.card || rnd(remotes().flatMap(s => s.root)), 'adv'),
+  score: () => S.corp.scored.push(makeCard('agenda')),
+  rez: () => { const f = sel(); if (f) f.card.rezzed = !f.card.rezzed; },
+  remove: () => { const f = sel(); if (f && !f.card.kind.endsWith('id')) { f.list.splice(f.list.indexOf(f.card), 1); UI.selected = null; } },
+  'ccred-1': () => clampAdd(S.corp, 'credits', -1), 'ccred+1': () => S.corp.credits++, 'ccred+5': () => S.corp.credits += 5,
+  'bp-': () => clampAdd(S.corp, 'bp', -1), 'bp+': () => S.corp.bp++,
+  'chand-': () => S.corp.hand.pop(), 'chand+': () => S.corp.hand.push(makeCard(rnd(CORP_HAND))),
+  prog: () => S.runner.rig.programs.push(makeCard('program')),
+  hw: () => S.runner.rig.hardware.push(makeCard('hardware')),
+  res: () => S.runner.rig.resources.push(makeCard('resource')),
+  host: () => {
+    const f = sel();
+    const host = f && f.rig ? f.card : rnd([...S.runner.rig.hardware, ...S.runner.rig.programs, ...S.runner.rig.resources]);
+    host && host.hosted.push(makeCard('program'));
+  },
+  virus: () => bump(sel()?.card || rnd(rigCards().filter(c => c.kind === 'program')), 'virus'),
+  oncred: () => bump(sel()?.card || rnd(S.runner.rig.resources), 'cred'),
+  'rcred-1': () => clampAdd(S.runner, 'credits', -1), 'rcred+1': () => S.runner.credits++, 'rcred+5': () => S.runner.credits += 5,
+  'tag-': () => clampAdd(S.runner, 'tags', -1), 'tag+': () => S.runner.tags++,
+  'core-': () => clampAdd(S.runner, 'core', -1), 'core+': () => S.runner.core++,
+  'rhand-': () => S.runner.hand.pop(), 'rhand+': () => S.runner.hand.push(makeCard(rnd(RUNNER_HAND))),
+  click: () => spendClick(UI.seat),
+  endturn: () => { S.corp.spent = 0; S.runner.spent = 0; syncClicks('corp'); syncClicks('runner'); },
+};
+function runAct(a) { ACT[a](); if (!NO_RENDER.has(a)) render(); }
+function flip() { UI.seat = UI.seat === 'runner' ? 'corp' : 'runner'; UI.autoFit = true; render(); }
+function setView(v) { UI.view = v; UI.autoFit = true; render(); }
+
+// ---------- events ----------
+let drag = null, suppressClick = false;
+const vp = $('#viewport');
+vp.addEventListener('wheel', e => {
+  if (UI.view === 'fit') return;
+  e.preventDefault();
+  const f = Math.exp(-e.deltaY * .0015);
+  cam.x = e.clientX - (e.clientX - cam.x) * f;
+  cam.y = e.clientY - (e.clientY - cam.y) * f;
+  cam.s *= f; UI.autoFit = false; applyCamera();
+}, { passive: false });
+vp.addEventListener('pointerdown', e => {
+  if (UI.view === 'fit' || e.button !== 0 || e.target.closest('.click-tok, .hand-corner.own')) return;
+  drag = { x: e.clientX, y: e.clientY, moved: false };
+});
+addEventListener('pointermove', e => {
+  if (!drag) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  if (!drag.moved && Math.hypot(dx, dy) < 4) return;
+  drag.moved = true; drag.x = e.clientX; drag.y = e.clientY;
+  cam.x += dx; cam.y += dy / (UI.view === 'tilt' ? Math.cos(UI.tilt * Math.PI / 180) : 1);
+  UI.autoFit = false; applyCamera(); document.body.classList.add('panning');
+});
+addEventListener('pointerup', () => {
+  if (drag?.moved) { suppressClick = true; setTimeout(() => suppressClick = false, 0); }
+  drag = null; document.body.classList.remove('panning');
+});
+
+document.addEventListener('click', e => {
+  if (suppressClick) return;
+  const t = e.target;
+  const act = t.closest('[data-act]'); if (act) return runAct(act.dataset.act);
+  const v = t.closest('[data-v]'); if (v) return setView(v.dataset.v);
+  const ct = t.closest('.click-tok');
+  if (ct) {
+    const side = ct.parentElement.dataset.side, i = +ct.dataset.i;
+    S[side].spent = i < S[side].spent ? i : i + 1; syncClicks(side); return;
+  }
+  if (t.closest('.hand-corner.own')) { UI.handOpen = true; return renderHand(); }
+  if (t.closest('#hand .backdrop')) { UI.handOpen = false; return renderHand(); }
+  const card = t.closest('#mats .card[data-id], #fit .card[data-id]');
+  if (card) { UI.selected = UI.selected === card.dataset.id ? null : card.dataset.id; return render(); }
+  if (t.closest('#viewport, #fit') && UI.selected) { UI.selected = null; render(); }
+});
+
+const pv = $('#preview');
+document.addEventListener('mouseover', e => {
+  const el = e.target.closest('.card[data-id]');
+  const hide = () => pv.classList.remove('show');
+  if (!UI.preview || !el || el.closest('#hand, #preview') || drag?.moved) return hide();
+  const f = findCard(el.dataset.id);
+  if (!f || (!f.card.rezzed && sideOf(f.card) !== UI.seat)) return hide();
+  pv.innerHTML = cardHTML(f.card, { owner: true, place: 'preview' });
+  pv.classList.add('show');
+});
+
+addEventListener('keydown', e => {
+  if (e.target.matches('input, select')) return;
+  if (e.key === 'Escape') { UI.handOpen = false; renderHand(); }
+  else if (e.key === 'h') { UI.handOpen = !UI.handOpen; renderHand(); }
+  else if (e.key === 'f') flip();
+  else if (['1', '2', '3'].includes(e.key)) setView(['camera', 'fit', 'tilt'][+e.key - 1]);
+  else if (e.key === ' ') { e.preventDefault(); spendClick(UI.seat); }
+});
+addEventListener('resize', layout);
+
+$('#fitBtn').onclick = () => { UI.autoFit = true; layout(); };
+$('#seatBtn').onclick = flip;
+$('#dbgBtn').onclick = () => { UI.debug = !UI.debug; document.body.classList.toggle('debug-open', UI.debug); layout(); };
+$('#optReadable').onchange = e => { UI.readable = e.target.checked; render(); };
+$('#optPreview').onchange = e => { UI.preview = e.target.checked; };
+$('#optHand').onchange = e => { UI.handStyle = e.target.value; renderHand(); };
+$('#optTilt').oninput = e => { UI.tilt = +e.target.value; UI.autoFit = true; layout(); };
+$('#optMin').oninput = e => { UI.minCard = +e.target.value; renderDebug(); layout(); };
+
+// optional deep link, e.g. index.html#view=fit&seat=corp&preset=sprawl
+const q = new URLSearchParams(location.hash.slice(1));
+if (q.get('view')) UI.view = q.get('view');
+if (q.get('seat')) UI.seat = q.get('seat');
+if (q.get('hand')) UI.handOpen = true;
+preset(q.get('preset') || 'mid');
+render();
+</script>
+</body>
+</html>
